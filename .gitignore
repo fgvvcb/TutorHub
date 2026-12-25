@@ -1,0 +1,16 @@
+.env
+.env.local
+
+bin/
+*.exe
+*.test
+*.out
+*.log
+coverage/
+go.work.sum
+
+.idea/
+.vscode/
+
+.DS_Store
+Thumbs.dbgo.work

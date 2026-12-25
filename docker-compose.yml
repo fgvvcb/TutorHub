@@ -1,0 +1,10 @@
+services:
+  identity:
+    build:
+      context: ./services/identity
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:${IDENTITY_PORT:-8080}:8080"
+    environment:
+      HTTP_PORT: 8080
+    stop_grace_period: 15s
