@@ -8,10 +8,13 @@ import (
 	"os/signal"
 	"syscall"
 
+	"tutorhub/identity/internal/auth"
 	"tutorhub/identity/internal/config"
 	"tutorhub/identity/internal/database"
 	"tutorhub/identity/internal/handler"
+	"tutorhub/identity/internal/repository"
 	"tutorhub/identity/internal/server"
+	"tutorhub/identity/internal/user"
 )
 
 func main() {
@@ -40,15 +43,36 @@ func run(logger *slog.Logger) error {
 
 	db, err := database.NewPostgres(ctx, cfg.Postgres)
 	if err != nil {
-		return fmt.Errorf("connect to database: %w", err)
+		return fmt.Errorf("connect to PostgreSQL: %w", err)
 	}
 	defer db.Close()
 
 	logger.Info("connected to PostgreSQL")
 
+	userRepo := repository.NewUserRepository(db)
+
+	passwordHasher := auth.NewPasswordHasher()
+
+	jwtManager, err := auth.NewJWTManager(cfg.JWT)
+	if err != nil {
+		return fmt.Errorf("initialize JWT manager: %w", err)
+	}
+
+	userUseCase := user.NewUseCase(
+		userRepo,
+		passwordHasher,
+		jwtManager,
+	)
+
+	userHandler := handler.NewUserHandler(userUseCase)
 	healthHandler := handler.NewHealthHandler(db)
 
-	router := server.NewRouter(logger, healthHandler)
+	router := server.NewRouter(
+		logger,
+		healthHandler,
+		userHandler,
+		jwtManager,
+	)
 
 	srv := server.New(cfg.HTTPPort, router, logger)
 

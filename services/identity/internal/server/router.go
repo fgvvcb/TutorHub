@@ -9,11 +9,14 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"tutorhub/identity/internal/handler"
+	authmw "tutorhub/identity/internal/middleware"
 )
 
 func NewRouter(
 	logger *slog.Logger,
 	healthHandler *handler.HealthHandler,
+	userHandler *handler.UserHandler,
+	verifier authmw.TokenVerifier,
 ) http.Handler {
 	r := chi.NewRouter()
 
@@ -23,6 +26,20 @@ func NewRouter(
 
 	r.Get("/healthz", healthHandler.Health)
 	r.Get("/readyz", healthHandler.Ready)
+
+	r.Route("/api/v1", func(r chi.Router) {
+		r.Route("/auth", func(r chi.Router) {
+			r.Post("/register", userHandler.Register)
+			r.Post("/login", userHandler.Login)
+		})
+
+		r.Route("/users", func(r chi.Router) {
+			r.Use(authmw.Authenticate(verifier))
+
+			r.Get("/me", userHandler.GetProfile)
+			r.Patch("/me", userHandler.UpdateProfile)
+		})
+	})
 
 	return r
 }

@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/caarlos0/env/v11"
 )
@@ -10,6 +11,14 @@ type Config struct {
 	HTTPPort int `env:"HTTP_PORT" envDefault:"8080"`
 
 	Postgres PostgresConfig
+	JWT      JWTConfig
+}
+
+type JWTConfig struct {
+	ActiveKID  string        `env:"JWT_ACTIVE_KID,required"`
+	PrivateKey string        `env:"JWT_ACTIVE_PRIVATE_KEY,required"`
+	VerifyKeys string        `env:"JWT_VERIFY_KEYS,required"`
+	AccessTTL  time.Duration `env:"JWT_ACCESS_TTL" envDefault:"15m"`
 }
 
 type PostgresConfig struct {
@@ -38,6 +47,10 @@ func Load() (*Config, error) {
 
 	if cfg.Postgres.Password == "" {
 		return nil, fmt.Errorf("POSTGRES_PASSWORD is empty")
+	}
+
+	if cfg.JWT.AccessTTL <= 0 {
+		return nil, fmt.Errorf("invalid JWT access TTL")
 	}
 
 	return &cfg, nil
