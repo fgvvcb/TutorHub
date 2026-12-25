@@ -9,6 +9,7 @@ import (
 	"syscall"
 
 	"tutorhub/identity/internal/config"
+	"tutorhub/identity/internal/database"
 	"tutorhub/identity/internal/handler"
 	"tutorhub/identity/internal/server"
 )
@@ -37,7 +38,15 @@ func run(logger *slog.Logger) error {
 		return fmt.Errorf("load config: %w", err)
 	}
 
-	healthHandler := handler.NewHealthHandler()
+	db, err := database.NewPostgres(ctx, cfg.Postgres)
+	if err != nil {
+		return fmt.Errorf("connect to database: %w", err)
+	}
+	defer db.Close()
+
+	logger.Info("connected to PostgreSQL")
+
+	healthHandler := handler.NewHealthHandler(db)
 
 	router := server.NewRouter(logger, healthHandler)
 

@@ -1,4 +1,32 @@
 services:
+  postgres-identity:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - identity-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  migrate-identity:
+    image: migrate/migrate:v4.18.3
+    volumes:
+      - ./services/identity/migrations:/migrations:ro
+    command:
+      - "-path=/migrations"
+      - "-database=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres-identity:5432/${POSTGRES_DB}?sslmode=disable"
+      - "up"
+    depends_on:
+      postgres-identity:
+        condition: service_healthy
+
   identity:
     build:
       context: ./services/identity
@@ -7,4 +35,16 @@ services:
       - "127.0.0.1:${IDENTITY_PORT:-8080}:8080"
     environment:
       HTTP_PORT: 8080
+      POSTGRES_HOST: postgres-identity
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_SSLMODE: disable
+    depends_on:
+      migrate-identity:
+        condition: service_completed_successfully
     stop_grace_period: 15s
+
+volumes:
+  identity-data:

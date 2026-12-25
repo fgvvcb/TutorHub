@@ -1,11 +1,23 @@
 package handler
 
-import "net/http"
+import (
+	"context"
+	"net/http"
+	"time"
+)
 
-type HealthHandler struct{}
+type Pinger interface {
+	Ping(ctx context.Context) error
+}
 
-func NewHealthHandler() *HealthHandler {
-	return &HealthHandler{}
+type HealthHandler struct {
+	db Pinger
+}
+
+func NewHealthHandler(db Pinger) *HealthHandler {
+	return &HealthHandler{
+		db: db,
+	}
 }
 
 func (h *HealthHandler) Health(
@@ -21,6 +33,20 @@ func (h *HealthHandler) Ready(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
+	ctx, cancel := context.WithTimeout(
+		r.Context(),
+		2*time.Second,
+	)
+	defer cancel()
+
+	if err := h.db.Ping(ctx); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
+			"status": "not ready",
+		})
+
+		return
+	}
+
 	writeJSON(w, http.StatusOK, map[string]string{
 		"status": "ready",
 	})
