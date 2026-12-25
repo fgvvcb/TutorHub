@@ -14,8 +14,9 @@ import (
 
 func NewRouter(
 	logger *slog.Logger,
-	healthHandler *handler.HealthHandler,
-	userHandler *handler.UserHandler,
+	health *handler.HealthHandler,
+	users *handler.UserHandler,
+	sessions *handler.SessionHandler,
 	verifier authmw.TokenVerifier,
 ) http.Handler {
 	r := chi.NewRouter()
@@ -24,20 +25,29 @@ func NewRouter(
 	r.Use(requestLogger(logger))
 	r.Use(middleware.Recoverer)
 
-	r.Get("/healthz", healthHandler.Health)
-	r.Get("/readyz", healthHandler.Ready)
+	r.Get("/healthz", health.Health)
+	r.Get("/readyz", health.Ready)
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Route("/auth", func(r chi.Router) {
-			r.Post("/register", userHandler.Register)
-			r.Post("/login", userHandler.Login)
+			r.Post("/register", users.Register)
+			r.Post("/login", users.Login)
+			r.Post("/refresh", sessions.Refresh)
+
+			r.Group(func(r chi.Router) {
+				r.Use(authmw.Authenticate(verifier))
+
+				r.Post("/logout", sessions.Logout)
+				r.Post("/logout-all", sessions.LogoutAll)
+				r.Post("/password/change", sessions.ChangePassword)
+			})
 		})
 
 		r.Route("/users", func(r chi.Router) {
 			r.Use(authmw.Authenticate(verifier))
 
-			r.Get("/me", userHandler.GetProfile)
-			r.Patch("/me", userHandler.UpdateProfile)
+			r.Get("/me", users.GetProfile)
+			r.Patch("/me", users.UpdateProfile)
 		})
 	})
 

@@ -35,16 +35,20 @@ services:
       - "127.0.0.1:${IDENTITY_PORT:-8080}:8080"
     environment:
       HTTP_PORT: 8080
+
       POSTGRES_HOST: postgres-identity
       POSTGRES_PORT: 5432
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_SSLMODE: disable
+
       JWT_ACTIVE_KID: ${JWT_ACTIVE_KID}
       JWT_ACTIVE_PRIVATE_KEY: ${JWT_ACTIVE_PRIVATE_KEY}
       JWT_VERIFY_KEYS: ${JWT_VERIFY_KEYS}
       JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-15m}
+      REFRESH_TOKEN_TTL: ${REFRESH_TOKEN_TTL:-720h}
+
     depends_on:
       migrate-identity:
         condition: service_completed_successfully

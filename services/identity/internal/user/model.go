@@ -33,16 +33,16 @@ type User struct {
 	UpdatedAt   time.Time
 }
 
+type Credentials struct {
+	User         User
+	PasswordHash string
+}
+
 type RegisterInput struct {
 	Email       string
 	Password    string
 	Role        Role
 	DisplayName string
-}
-
-type Credentials struct {
-	User         User
-	PasswordHash string
 }
 
 type LoginInput struct {
@@ -60,4 +60,17 @@ type Tokens struct {
 	AccessToken     string
 	AccessExpiresIn int64
 	RefreshToken    string
+}
+
+type RefreshSession struct {
+	ID        uuid.UUID
+	UserID    uuid.UUID
+	FamilyID  uuid.UUID
+	TokenHash []byte
+	ExpiresAt time.Time
+}
+
+type ChangePasswordInput struct {
+	CurrentPassword string
+	NewPassword     string
 }

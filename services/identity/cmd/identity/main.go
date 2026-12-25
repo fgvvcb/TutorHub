@@ -49,28 +49,33 @@ func run(logger *slog.Logger) error {
 
 	logger.Info("connected to PostgreSQL")
 
-	userRepo := repository.NewUserRepository(db)
-
-	passwordHasher := auth.NewPasswordHasher()
-
 	jwtManager, err := auth.NewJWTManager(cfg.JWT)
 	if err != nil {
 		return fmt.Errorf("initialize JWT manager: %w", err)
 	}
 
+	passwordHasher := auth.NewPasswordHasher()
+
+	userRepo := repository.NewUserRepository(db)
+	sessionRepo := repository.NewSessionRepository(db)
+
 	userUseCase := user.NewUseCase(
 		userRepo,
+		sessionRepo,
 		passwordHasher,
 		jwtManager,
+		cfg.JWT.RefreshTTL,
 	)
 
 	userHandler := handler.NewUserHandler(userUseCase)
+	sessionHandler := handler.NewSessionHandler(userUseCase)
 	healthHandler := handler.NewHealthHandler(db)
 
 	router := server.NewRouter(
 		logger,
 		healthHandler,
 		userHandler,
+		sessionHandler,
 		jwtManager,
 	)
 

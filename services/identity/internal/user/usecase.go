@@ -12,10 +12,11 @@ import (
 )
 
 type Repository interface {
-	Create(
+	CreateWithSession(
 		ctx context.Context,
 		u User,
 		passwordHash string,
+		session RefreshSession,
 	) (*User, error)
 
 	FindByEmail(
@@ -35,6 +36,38 @@ type Repository interface {
 	) (*User, error)
 }
 
+type SessionRepository interface {
+	Create(
+		ctx context.Context,
+		session RefreshSession,
+		expectedPasswordHash string,
+	) error
+
+	Rotate(
+		ctx context.Context,
+		oldHash []byte,
+		next RefreshSession,
+	) (*User, uuid.UUID, error)
+
+	RevokeFamily(
+		ctx context.Context,
+		userID uuid.UUID,
+		familyID uuid.UUID,
+	) error
+
+	RevokeAll(
+		ctx context.Context,
+		userID uuid.UUID,
+	) error
+
+	ChangePassword(
+		ctx context.Context,
+		userID uuid.UUID,
+		oldHash string,
+		newHash string,
+	) error
+}
+
 type PasswordHasher interface {
 	Hash(password string) (string, error)
 	Verify(password, encoded string) bool
@@ -47,33 +80,43 @@ type TokenManager interface {
 		sessionID uuid.UUID,
 	) (string, error)
 
+	GenerateRefreshToken() (string, []byte, error)
+
+	HashRefreshToken(token string) []byte
+
 	AccessTTL() time.Duration
 }
 
 type UseCase struct {
-	repo      Repository
-	hasher    PasswordHasher
-	tokens    TokenManager
-	hashSlots chan struct{}
+	repo       Repository
+	sessions   SessionRepository
+	hasher     PasswordHasher
+	tokens     TokenManager
+	refreshTTL time.Duration
+	hashSlots  chan struct{}
 }
 
 func NewUseCase(
 	repo Repository,
+	sessions SessionRepository,
 	hasher PasswordHasher,
 	tokens TokenManager,
+	refreshTTL time.Duration,
 ) *UseCase {
 	return &UseCase{
-		repo:      repo,
-		hasher:    hasher,
-		tokens:    tokens,
-		hashSlots: make(chan struct{}, 2),
+		repo:       repo,
+		sessions:   sessions,
+		hasher:     hasher,
+		tokens:     tokens,
+		refreshTTL: refreshTTL,
+		hashSlots:  make(chan struct{}, 2),
 	}
 }
 
 func (uc *UseCase) Register(
 	ctx context.Context,
 	input RegisterInput,
-) (*User, error) {
+) (*Tokens, error) {
 	input.Email = strings.ToLower(strings.TrimSpace(input.Email))
 	input.DisplayName = strings.TrimSpace(input.DisplayName)
 
@@ -81,34 +124,84 @@ func (uc *UseCase) Register(
 		return nil, err
 	}
 
-	select {
-	case uc.hashSlots <- struct{}{}:
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	default:
-		return nil, ErrUnavailable
-	}
-
-	passwordHash, err := uc.hasher.Hash(input.Password)
-
-	<-uc.hashSlots
-
+	passwordHash, err := uc.hashPassword(ctx, input.Password)
 	if err != nil {
-		return nil, fmt.Errorf("hash password: %w", err)
+		return nil, err
 	}
 
 	u := User{
+		ID:          uuid.New(),
 		Email:       input.Email,
 		Role:        input.Role,
 		DisplayName: input.DisplayName,
 	}
 
-	createdUser, err := uc.repo.Create(ctx, u, passwordHash)
+	session, raw, err := uc.newSession(u.ID)
 	if err != nil {
-		return nil, fmt.Errorf("create user: %w", err)
+		return nil, err
 	}
 
-	return createdUser, nil
+	tokens, err := uc.issueAccessToken(u, session.FamilyID)
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = uc.repo.CreateWithSession(
+		ctx,
+		u,
+		passwordHash,
+		session,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("register user: %w", err)
+	}
+
+	tokens.RefreshToken = raw
+
+	return tokens, nil
+}
+
+func (uc *UseCase) hashPassword(
+	ctx context.Context,
+	password string,
+) (string, error) {
+	select {
+	case uc.hashSlots <- struct{}{}:
+	case <-ctx.Done():
+		return "", ctx.Err()
+	default:
+		return "", ErrUnavailable
+	}
+
+	defer func() {
+		<-uc.hashSlots
+	}()
+
+	return uc.hasher.Hash(password)
+}
+
+func (uc *UseCase) verifyPassword(
+	ctx context.Context,
+	password string,
+	hash string,
+) error {
+	select {
+	case uc.hashSlots <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	default:
+		return ErrUnavailable
+	}
+
+	defer func() {
+		<-uc.hashSlots
+	}()
+
+	if !uc.hasher.Verify(password, hash) {
+		return ErrInvalidCredentials
+	}
+
+	return nil
 }
 
 func validateRegistration(input RegisterInput) error {
@@ -120,9 +213,9 @@ func validateRegistration(input RegisterInput) error {
 		return ErrInvalidEmail
 	}
 
-	passwordLength := utf8.RuneCountInString(input.Password)
+	length := utf8.RuneCountInString(input.Password)
 
-	if passwordLength < 12 || passwordLength > 128 {
+	if length < 12 || length > 128 {
 		return ErrInvalidPassword
 	}
 

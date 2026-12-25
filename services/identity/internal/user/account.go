@@ -22,6 +22,7 @@ func (uc *UseCase) Login(
 	}
 
 	credentials, err := uc.repo.FindByEmail(ctx, email)
+
 	if errors.Is(err, ErrUserNotFound) {
 		return nil, ErrInvalidCredentials
 	}
@@ -30,33 +31,20 @@ func (uc *UseCase) Login(
 		return nil, fmt.Errorf("find credentials: %w", err)
 	}
 
-	select {
-	case uc.hashSlots <- struct{}{}:
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	default:
-		return nil, ErrUnavailable
-	}
-
-	valid := uc.hasher.Verify(
+	err = uc.verifyPassword(
+		ctx,
 		input.Password,
 		credentials.PasswordHash,
 	)
-
-	<-uc.hashSlots
-
-	if !valid {
-		return nil, ErrInvalidCredentials
+	if err != nil {
+		return nil, err
 	}
 
 	if credentials.User.Status == StatusBlocked {
 		return nil, ErrAccountBlocked
 	}
 
-	return uc.issueAccessToken(
-		credentials.User,
-		uuid.New(),
-	)
+	return uc.startSession(ctx, credentials)
 }
 
 func (uc *UseCase) issueAccessToken(

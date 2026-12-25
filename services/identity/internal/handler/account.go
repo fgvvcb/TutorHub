@@ -15,7 +15,7 @@ type LoginRequest struct {
 type TokenResponse struct {
 	AccessToken     string `json:"access_token"`
 	AccessExpiresIn int64  `json:"access_expires_in"`
-	RefreshToken    string `json:"refresh_token,omitempty"`
+	RefreshToken    string `json:"refresh_token"`
 }
 
 type UpdateProfileRequest struct {
@@ -41,12 +41,15 @@ func (h *UserHandler) Login(
 		return
 	}
 
-	tokens, err := h.useCase.Login(r.Context(), user.LoginInput{
-		Email:    req.Email,
-		Password: req.Password,
-	})
+	tokens, err := h.useCase.Login(
+		r.Context(),
+		user.LoginInput{
+			Email:    req.Email,
+			Password: req.Password,
+		},
+	)
 	if err != nil {
-		h.handleError(w, r, err)
+		handleUserError(w, r, err)
 		return
 	}
 
@@ -63,9 +66,12 @@ func (h *UserHandler) GetProfile(
 		return
 	}
 
-	u, err := h.useCase.GetProfile(r.Context(), principal.UserID)
+	u, err := h.useCase.GetProfile(
+		r.Context(),
+		principal.UserID,
+	)
 	if err != nil {
-		h.handleError(w, r, err)
+		handleUserError(w, r, err)
 		return
 	}
 
@@ -98,7 +104,7 @@ func (h *UserHandler) UpdateProfile(
 		},
 	)
 	if err != nil {
-		h.handleError(w, r, err)
+		handleUserError(w, r, err)
 		return
 	}
 

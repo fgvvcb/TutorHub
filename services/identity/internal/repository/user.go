@@ -22,19 +22,30 @@ func NewUserRepository(db *pgxpool.Pool) *UserRepository {
 	}
 }
 
-func (r *UserRepository) Create(
+func (r *UserRepository) CreateWithSession(
 	ctx context.Context,
 	u user.User,
 	passwordHash string,
+	session user.RefreshSession,
 ) (*user.User, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("begin registration: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
 	const query = `
 		INSERT INTO users (
+			id,
 			email,
 			password_hash,
 			role,
 			display_name
 		)
-		VALUES ($1, $2, $3, $4)
+		VALUES ($1, $2, $3, $4, $5)
 		RETURNING
 			id,
 			email,
@@ -47,49 +58,37 @@ func (r *UserRepository) Create(
 			updated_at
 	`
 
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-
-	var created user.User
-
-	err := r.db.QueryRow(
+	created, err := scanUser(tx.QueryRow(
 		ctx,
 		query,
+		u.ID,
 		u.Email,
 		passwordHash,
 		u.Role,
 		u.DisplayName,
-	).Scan(
-		&created.ID,
-		&created.Email,
-		&created.Role,
-		&created.Status,
-		&created.DisplayName,
-		&created.Timezone,
-		&created.Locale,
-		&created.CreatedAt,
-		&created.UpdatedAt,
-	)
+	))
 
 	if err != nil {
 		var pgErr *pgconn.PgError
 
-		if errors.As(err, &pgErr) {
-			if pgErr.Code == "23505" &&
-				pgErr.ConstraintName == "users_email_unique" {
-				return nil, user.ErrEmailAlreadyExists
-			}
-
-			return nil, fmt.Errorf("insert user: %w", err)
-		}
-
-		if errors.Is(err, context.DeadlineExceeded) ||
-			pgconn.SafeToRetry(err) {
-			return nil, user.ErrUnavailable
+		if errors.As(err, &pgErr) &&
+			pgErr.Code == "23505" &&
+			pgErr.ConstraintName == "users_email_unique" {
+			return nil, user.ErrEmailAlreadyExists
 		}
 
 		return nil, fmt.Errorf("insert user: %w", err)
 	}
 
-	return &created, nil
+	session.UserID = created.ID
+
+	if err := insertSession(ctx, tx, session); err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit registration: %w", err)
+	}
+
+	return created, nil
 }

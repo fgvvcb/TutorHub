@@ -2,9 +2,7 @@ package handler
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"time"
 
@@ -17,7 +15,7 @@ type UserUseCase interface {
 	Register(
 		ctx context.Context,
 		input user.RegisterInput,
-	) (*user.User, error)
+	) (*user.Tokens, error)
 
 	Login(
 		ctx context.Context,
@@ -68,152 +66,81 @@ func (h *UserHandler) Register(
 ) {
 	var req RegisterRequest
 
-	r.Body = http.MaxBytesReader(w, r.Body, 8192)
-
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-
-	if err := decoder.Decode(&req); err != nil {
-		writeError(
-			w, r,
-			http.StatusBadRequest,
-			"INVALID_JSON",
-			"invalid request body",
-		)
-
+	if !readJSON(w, r, &req) {
 		return
 	}
 
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		writeError(
-			w, r,
-			http.StatusBadRequest,
-			"INVALID_JSON",
-			"expected a single JSON object",
-		)
-
-		return
-	}
-
-	input := user.RegisterInput{
-		Email:       req.Email,
-		Password:    req.Password,
-		Role:        req.Role,
-		DisplayName: req.DisplayName,
-	}
-
-	created, err := h.useCase.Register(r.Context(), input)
+	tokens, err := h.useCase.Register(
+		r.Context(),
+		user.RegisterInput{
+			Email:       req.Email,
+			Password:    req.Password,
+			Role:        req.Role,
+			DisplayName: req.DisplayName,
+		},
+	)
 	if err != nil {
-		h.handleError(w, r, err)
+		handleUserError(w, r, err)
 		return
 	}
 
-	response := UserResponse{
-		ID:          created.ID,
-		Email:       created.Email,
-		Role:        created.Role,
-		Status:      created.Status,
-		DisplayName: created.DisplayName,
-		CreatedAt:   created.CreatedAt,
-	}
-
-	writeJSON(w, http.StatusCreated, response)
+	writeTokens(w, http.StatusCreated, tokens)
 }
 
-func (h *UserHandler) handleError(
+func handleUserError(
 	w http.ResponseWriter,
 	r *http.Request,
 	err error,
 ) {
 	switch {
 	case errors.Is(err, user.ErrEmailAlreadyExists):
-		writeError(
-			w, r,
-			http.StatusConflict,
-			"EMAIL_ALREADY_EXISTS",
-			"email already exists",
-		)
+		writeError(w, r, 409, "EMAIL_ALREADY_EXISTS", "email already exists")
 
 	case errors.Is(err, user.ErrInvalidEmail):
-		writeError(
-			w, r,
-			http.StatusBadRequest,
-			"INVALID_EMAIL",
-			"invalid email",
-		)
+		writeError(w, r, 400, "INVALID_EMAIL", "invalid email")
 
 	case errors.Is(err, user.ErrInvalidPassword):
-		writeError(
-			w, r,
-			http.StatusBadRequest,
-			"INVALID_PASSWORD",
-			"password must contain between 12 and 128 characters",
-		)
+		writeError(w, r, 400, "INVALID_PASSWORD",
+			"password must contain 12-128 characters")
 
 	case errors.Is(err, user.ErrInvalidRole):
-		writeError(
-			w, r,
-			http.StatusBadRequest,
-			"INVALID_ROLE",
-			"role must be STUDENT or TUTOR",
-		)
+		writeError(w, r, 400, "INVALID_ROLE", "invalid role")
 
 	case errors.Is(err, user.ErrInvalidDisplayName):
-		writeError(
-			w, r,
-			http.StatusBadRequest,
-			"INVALID_DISPLAY_NAME",
-			"invalid display name",
-		)
+		writeError(w, r, 400, "INVALID_DISPLAY_NAME", "invalid display name")
 
-	case errors.Is(err, user.ErrUnavailable):
-		writeError(
-			w, r,
-			http.StatusServiceUnavailable,
-			"SERVICE_UNAVAILABLE",
-			"service temporarily unavailable",
-		)
 	case errors.Is(err, user.ErrInvalidCredentials):
-		writeError(w, r, 401,
-			"INVALID_CREDENTIALS",
-			"invalid email or password",
-		)
-
-	case errors.Is(err, user.ErrAccountBlocked):
-		writeError(w, r, 403,
-			"ACCOUNT_BLOCKED",
-			"account is blocked",
-		)
+		writeError(w, r, 401, "INVALID_CREDENTIALS", "invalid email or password")
 
 	case errors.Is(err, user.ErrUserNotFound):
-		writeError(w, r, 404,
-			"USER_NOT_FOUND",
-			"user not found",
-		)
+		writeError(w, r, 404, "USER_NOT_FOUND", "user not found")
+
+	case errors.Is(err, user.ErrAccountBlocked):
+		writeError(w, r, 403, "ACCOUNT_BLOCKED", "account is blocked")
 
 	case errors.Is(err, user.ErrInvalidTimezone):
-		writeError(w, r, 400,
-			"INVALID_TIMEZONE",
-			"invalid timezone",
-		)
+		writeError(w, r, 400, "INVALID_TIMEZONE", "invalid timezone")
 
 	case errors.Is(err, user.ErrInvalidLocale):
-		writeError(w, r, 400,
-			"INVALID_LOCALE",
-			"invalid locale",
-		)
+		writeError(w, r, 400, "INVALID_LOCALE", "invalid locale")
 
 	case errors.Is(err, user.ErrEmptyUpdate):
-		writeError(w, r, 400,
-			"EMPTY_UPDATE",
-			"no fields to update",
-		)
+		writeError(w, r, 400, "EMPTY_UPDATE", "no fields to update")
+
+	case errors.Is(err, user.ErrInvalidRefreshToken),
+		errors.Is(err, user.ErrRefreshTokenReused):
+		writeError(w, r, 401, "INVALID_REFRESH_TOKEN",
+			"invalid or expired refresh token")
+
+	case errors.Is(err, user.ErrPasswordUnchanged):
+		writeError(w, r, 400, "PASSWORD_UNCHANGED",
+			"new password must be different")
+
+	case errors.Is(err, user.ErrUnavailable):
+		writeError(w, r, 503, "SERVICE_UNAVAILABLE",
+			"service temporarily unavailable")
+
 	default:
-		writeError(
-			w, r,
-			http.StatusInternalServerError,
-			"INTERNAL_ERROR",
-			"internal server error",
-		)
+		writeError(w, r, 500, "INTERNAL_ERROR", "internal server error")
 	}
 }
