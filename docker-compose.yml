@@ -27,6 +27,26 @@ services:
       postgres-identity:
         condition: service_healthy
 
+  redis:
+    image: redis:7.4-alpine
+    command:
+      - redis-server
+      - --requirepass
+      - ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
   identity:
     build:
       context: ./services/identity
@@ -49,9 +69,22 @@ services:
       JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-15m}
       REFRESH_TOKEN_TTL: ${REFRESH_TOKEN_TTL:-720h}
 
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      REDIS_DB: ${REDIS_DB:-0}
+
+      LOGIN_RATE_LIMIT: ${LOGIN_RATE_LIMIT:-5}
+      REGISTER_RATE_LIMIT: ${REGISTER_RATE_LIMIT:-3}
+      REFRESH_RATE_LIMIT: ${REFRESH_RATE_LIMIT:-15}
+      RATE_LIMIT_WINDOW: ${RATE_LIMIT_WINDOW:-1m}
+
     depends_on:
       migrate-identity:
         condition: service_completed_successfully
+      redis:
+        condition: service_started
+
     stop_grace_period: 15s
 
 volumes:

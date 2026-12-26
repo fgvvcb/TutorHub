@@ -49,6 +49,9 @@ func run(logger *slog.Logger) error {
 
 	logger.Info("connected to PostgreSQL")
 
+	redisClient := database.NewRedis(cfg.Redis)
+	defer redisClient.Close()
+
 	jwtManager, err := auth.NewJWTManager(cfg.JWT)
 	if err != nil {
 		return fmt.Errorf("initialize JWT manager: %w", err)
@@ -59,6 +62,11 @@ func run(logger *slog.Logger) error {
 	userRepo := repository.NewUserRepository(db)
 	sessionRepo := repository.NewSessionRepository(db)
 
+	rateLimiter := repository.NewRedisRateLimiter(
+		redisClient,
+		cfg.RateLimit.Window,
+	)
+
 	userUseCase := user.NewUseCase(
 		userRepo,
 		sessionRepo,
@@ -67,17 +75,24 @@ func run(logger *slog.Logger) error {
 		cfg.JWT.RefreshTTL,
 	)
 
+	adminUseCase := user.NewAdminUseCase(userRepo)
+
+	healthHandler := handler.NewHealthHandler(db)
 	userHandler := handler.NewUserHandler(userUseCase)
 	sessionHandler := handler.NewSessionHandler(userUseCase)
-	healthHandler := handler.NewHealthHandler(db)
+	adminHandler := handler.NewAdminHandler(adminUseCase)
 
-	router := server.NewRouter(
-		logger,
-		healthHandler,
-		userHandler,
-		sessionHandler,
-		jwtManager,
-	)
+	router := server.NewRouter(server.RouterDeps{
+		Logger:    logger,
+		Health:    healthHandler,
+		User:      userHandler,
+		Session:   sessionHandler,
+		Admin:     adminHandler,
+		Verifier:  jwtManager,
+		Accounts:  userUseCase,
+		Limiter:   rateLimiter,
+		RateLimit: cfg.RateLimit,
+	})
 
 	srv := server.New(cfg.HTTPPort, router, logger)
 

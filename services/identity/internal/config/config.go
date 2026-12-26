@@ -10,8 +10,10 @@ import (
 type Config struct {
 	HTTPPort int `env:"HTTP_PORT" envDefault:"8080"`
 
-	Postgres PostgresConfig
-	JWT      JWTConfig
+	Postgres  PostgresConfig
+	JWT       JWTConfig
+	Redis     RedisConfig
+	RateLimit RateLimitConfig
 }
 
 type PostgresConfig struct {
@@ -31,6 +33,20 @@ type JWTConfig struct {
 	RefreshTTL time.Duration `env:"REFRESH_TOKEN_TTL" envDefault:"720h"`
 }
 
+type RedisConfig struct {
+	Host     string `env:"REDIS_HOST" envDefault:"localhost"`
+	Port     int    `env:"REDIS_PORT" envDefault:"6379"`
+	Password string `env:"REDIS_PASSWORD,required"`
+	DB       int    `env:"REDIS_DB" envDefault:"0"`
+}
+
+type RateLimitConfig struct {
+	Login    int           `env:"LOGIN_RATE_LIMIT" envDefault:"5"`
+	Register int           `env:"REGISTER_RATE_LIMIT" envDefault:"3"`
+	Refresh  int           `env:"REFRESH_RATE_LIMIT" envDefault:"15"`
+	Window   time.Duration `env:"RATE_LIMIT_WINDOW" envDefault:"1m"`
+}
+
 func Load() (*Config, error) {
 	var cfg Config
 
@@ -38,25 +54,51 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
 
-	if cfg.HTTPPort < 1 || cfg.HTTPPort > 65535 {
-		return nil, fmt.Errorf("invalid HTTP port")
-	}
-
-	if cfg.Postgres.Port < 1 || cfg.Postgres.Port > 65535 {
-		return nil, fmt.Errorf("invalid PostgreSQL port")
-	}
-
-	if cfg.Postgres.Password == "" {
-		return nil, fmt.Errorf("empty PostgreSQL password")
-	}
-
-	if cfg.JWT.AccessTTL <= 0 {
-		return nil, fmt.Errorf("invalid access token TTL")
-	}
-
-	if cfg.JWT.RefreshTTL <= cfg.JWT.AccessTTL {
-		return nil, fmt.Errorf("refresh TTL must exceed access TTL")
+	if err := cfg.validate(); err != nil {
+		return nil, fmt.Errorf("validate config: %w", err)
 	}
 
 	return &cfg, nil
+}
+
+func (c *Config) validate() error {
+	if c.HTTPPort < 1 || c.HTTPPort > 65535 {
+		return fmt.Errorf("invalid HTTP port")
+	}
+
+	if c.Postgres.Port < 1 || c.Postgres.Port > 65535 {
+		return fmt.Errorf("invalid PostgreSQL port")
+	}
+
+	if c.Postgres.Password == "" {
+		return fmt.Errorf("empty PostgreSQL password")
+	}
+
+	if c.JWT.AccessTTL <= 0 {
+		return fmt.Errorf("invalid access token TTL")
+	}
+
+	if c.JWT.RefreshTTL <= c.JWT.AccessTTL {
+		return fmt.Errorf("refresh TTL must exceed access TTL")
+	}
+
+	if c.Redis.Host == "" || c.Redis.Password == "" {
+		return fmt.Errorf("invalid Redis configuration")
+	}
+
+	if c.Redis.Port < 1 || c.Redis.Port > 65535 || c.Redis.DB < 0 {
+		return fmt.Errorf("invalid Redis connection parameters")
+	}
+
+	if c.RateLimit.Login < 1 ||
+		c.RateLimit.Register < 1 ||
+		c.RateLimit.Refresh < 1 {
+		return fmt.Errorf("invalid rate limit")
+	}
+
+	if c.RateLimit.Window < time.Second {
+		return fmt.Errorf("invalid rate limit window")
+	}
+
+	return nil
 }
