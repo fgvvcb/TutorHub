@@ -63,9 +63,16 @@ func run(logger *slog.Logger) error {
 
 	tutorRepo := repository.NewTutorRepository(db)
 
-	tutorUseCase := tutor.NewUseCase(tutorRepo)
+	subjectRepo := repository.NewSubjectRepository(db)
+
+	tutorUseCase := tutor.NewUseCase(
+		tutorRepo,
+		subjectRepo,
+	)
 
 	tutorHandler := handler.NewTutorHandler(tutorUseCase)
+
+	subjectHandler := handler.NewSubjectHandler(tutorUseCase)
 
 	healthHandler := handler.NewHealthHandler(db)
 
@@ -73,6 +80,7 @@ func run(logger *slog.Logger) error {
 		Logger:   logger,
 		Health:   healthHandler,
 		Tutor:    tutorHandler,
+		Subject:  subjectHandler,
 		Verifier: verifier,
 	})
 

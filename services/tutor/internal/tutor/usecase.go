@@ -38,12 +38,17 @@ type Repository interface {
 }
 
 type UseCase struct {
-	repo Repository
+	repo        Repository
+	subjectRepo SubjectRepository
 }
 
-func NewUseCase(repo Repository) *UseCase {
+func NewUseCase(
+	repo Repository,
+	subjectRepo SubjectRepository,
+) *UseCase {
 	return &UseCase{
-		repo: repo,
+		repo:        repo,
+		subjectRepo: subjectRepo,
 	}
 }
 
@@ -88,6 +93,13 @@ func (uc *UseCase) GetProfile(
 	if profile.Status != StatusPublished {
 		return nil, ErrProfileNotFound
 	}
+
+	subjects, err := uc.subjectRepo.ListByTutorID(ctx, profile.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	profile.Subjects = subjects
 
 	return profile, nil
 }

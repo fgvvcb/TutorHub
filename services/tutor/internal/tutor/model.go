@@ -30,6 +30,7 @@ type Profile struct {
 	Version         int64
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+	Subjects        []TutorSubject
 }
 
 type CreateProfileInput struct {

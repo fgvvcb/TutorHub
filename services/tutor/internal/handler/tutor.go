@@ -88,6 +88,11 @@ type ProfileResponse struct {
 	ReviewsCount    int       `json:"reviews_count"`
 }
 
+type PublicProfileResponse struct {
+	ProfileResponse
+	Subjects []TutorSubjectResponse `json:"subjects"`
+}
+
 func (h *TutorHandler) CreateProfile(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -142,7 +147,12 @@ func (h *TutorHandler) GetProfile(
 		return
 	}
 
-	writeJSON(w, http.StatusOK, profileResponse(profile))
+	response := PublicProfileResponse{
+		ProfileResponse: profileResponse(profile),
+		Subjects:        tutorSubjectResponses(profile.Subjects),
+	}
+
+	writeJSON(w, http.StatusOK, response)
 }
 
 func (h *TutorHandler) UpdateProfile(
