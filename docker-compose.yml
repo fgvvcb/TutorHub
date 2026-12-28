@@ -27,6 +27,34 @@ services:
       postgres-identity:
         condition: service_healthy
 
+  postgres-tutor:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${TUTOR_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${TUTOR_POSTGRES_PASSWORD:?Set TUTOR_POSTGRES_PASSWORD}
+      POSTGRES_DB: ${TUTOR_POSTGRES_DB}
+    ports:
+      - "127.0.0.1:${TUTOR_POSTGRES_PORT:-5434}:5432"
+    volumes:
+      - tutor-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  migrate-tutor:
+    image: migrate/migrate:v4.18.3
+    volumes:
+      - ./services/tutor/migrations:/migrations:ro
+    command:
+      - "-path=/migrations"
+      - "-database=postgres://${TUTOR_POSTGRES_USER}:${TUTOR_POSTGRES_PASSWORD}@postgres-tutor:5432/${TUTOR_POSTGRES_DB}?sslmode=disable"
+      - "up"
+    depends_on:
+      postgres-tutor:
+        condition: service_healthy
+
   redis:
     image: redis:7.4-alpine
     command:
@@ -87,5 +115,30 @@ services:
 
     stop_grace_period: 15s
 
+  tutor:
+    build:
+      context: ./services/tutor
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:${TUTOR_PORT:-8081}:8080"
+    environment:
+      HTTP_PORT: 8080
+
+      POSTGRES_HOST: postgres-tutor
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${TUTOR_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${TUTOR_POSTGRES_PASSWORD}
+      POSTGRES_DB: ${TUTOR_POSTGRES_DB}
+      POSTGRES_SSLMODE: disable
+
+      JWT_VERIFY_KEYS: ${JWT_VERIFY_KEYS:?Set JWT_VERIFY_KEYS}
+
+    depends_on:
+      migrate-tutor:
+        condition: service_completed_successfully
+
+    stop_grace_period: 15s
+
 volumes:
   identity-data:
+  tutor-data:
