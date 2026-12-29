@@ -9,6 +9,7 @@ import (
 	"syscall"
 
 	"tutorhub/tutor/internal/auth"
+	"tutorhub/tutor/internal/cache"
 	"tutorhub/tutor/internal/config"
 	"tutorhub/tutor/internal/database"
 	"tutorhub/tutor/internal/handler"
@@ -56,6 +57,11 @@ func run(logger *slog.Logger) error {
 
 	logger.Info("connected to PostgreSQL")
 
+	redisClient := database.NewRedis(cfg.Redis)
+	defer redisClient.Close()
+
+	logger.Info("Redis cache client initialized")
+
 	verifier, err := auth.NewVerifier(cfg.JWT)
 	if err != nil {
 		return fmt.Errorf("create JWT verifier: %w", err)
@@ -67,6 +73,8 @@ func run(logger *slog.Logger) error {
 
 	searchRepo := repository.NewSearchRepository(db)
 
+	cacheVersionRepo := repository.NewCacheVersionRepository(db)
+
 	tutorUseCase := tutor.NewUseCase(
 		tutorRepo,
 		subjectRepo,
@@ -74,11 +82,22 @@ func run(logger *slog.Logger) error {
 
 	searchUseCase := tutor.NewSearchUseCase(searchRepo)
 
-	tutorHandler := handler.NewTutorHandler(tutorUseCase)
+	redisCache := cache.NewRedisCache(redisClient)
+
+	tutorCache := cache.NewTutorCache(
+		tutorUseCase,
+		searchUseCase,
+		redisCache,
+		cacheVersionRepo,
+		logger,
+		cfg.Cache,
+	)
+
+	tutorHandler := handler.NewTutorHandler(tutorCache)
 
 	subjectHandler := handler.NewSubjectHandler(tutorUseCase)
 
-	searchHandler := handler.NewSearchHandler(searchUseCase)
+	searchHandler := handler.NewSearchHandler(tutorCache)
 
 	healthHandler := handler.NewHealthHandler(db)
 

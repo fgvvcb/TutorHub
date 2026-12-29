@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/caarlos0/env/v11"
 )
@@ -12,6 +13,8 @@ type Config struct {
 
 	Postgres PostgresConfig
 	JWT      JWTConfig
+	Redis    RedisConfig
+	Cache    CacheConfig
 }
 
 type PostgresConfig struct {
@@ -25,6 +28,18 @@ type PostgresConfig struct {
 
 type JWTConfig struct {
 	VerifyKeys string `env:"JWT_VERIFY_KEYS,required"`
+}
+
+type RedisConfig struct {
+	Host     string `env:"REDIS_HOST" envDefault:"localhost"`
+	Port     int    `env:"REDIS_PORT" envDefault:"6379"`
+	Password string `env:"REDIS_PASSWORD,required"`
+	DB       int    `env:"REDIS_DB" envDefault:"0"`
+}
+
+type CacheConfig struct {
+	ProfileTTL time.Duration `env:"TUTOR_PROFILE_CACHE_TTL" envDefault:"10m"`
+	SearchTTL  time.Duration `env:"TUTOR_SEARCH_CACHE_TTL" envDefault:"60s"`
 }
 
 func Load() (*Config, error) {
@@ -59,6 +74,24 @@ func (c *Config) validate() error {
 
 	if strings.TrimSpace(c.JWT.VerifyKeys) == "" {
 		return fmt.Errorf("empty JWT verification keys")
+	}
+
+	if c.Redis.Host == "" || c.Redis.Password == "" {
+		return fmt.Errorf("invalid Redis configuration")
+	}
+
+	if c.Redis.Port < 1 ||
+		c.Redis.Port > 65535 ||
+		c.Redis.DB < 0 {
+		return fmt.Errorf("invalid Redis connection parameters")
+	}
+
+	if c.Cache.ProfileTTL <= 0 {
+		return fmt.Errorf("invalid profile cache TTL")
+	}
+
+	if c.Cache.SearchTTL <= 0 {
+		return fmt.Errorf("invalid search cache TTL")
 	}
 
 	return nil

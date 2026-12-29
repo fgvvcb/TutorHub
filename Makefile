@@ -30,7 +30,7 @@ migrate-up:
 	docker compose run --rm migrate-tutor
 
 run-identity:
-	set -a; . ./.env; set +a; \
+	@set -a; . ./.env; set +a; \
 	export HTTP_PORT="$${IDENTITY_PORT:-8080}"; \
 	go -C services/identity run ./cmd/identity
 
@@ -47,6 +47,12 @@ run-tutor:
 		POSTGRES_DB="$$TUTOR_POSTGRES_DB" \
 		POSTGRES_SSLMODE="disable" \
 		JWT_VERIFY_KEYS="$$JWT_VERIFY_KEYS" \
+		REDIS_HOST="$${REDIS_HOST:-localhost}" \
+		REDIS_PORT="$${REDIS_PORT:-6380}" \
+		REDIS_PASSWORD="$$REDIS_PASSWORD" \
+		REDIS_DB="$${REDIS_DB:-0}" \
+		TUTOR_PROFILE_CACHE_TTL="$${TUTOR_PROFILE_CACHE_TTL:-10m}" \
+		TUTOR_SEARCH_CACHE_TTL="$${TUTOR_SEARCH_CACHE_TTL:-60s}" \
 		go -C services/tutor run ./cmd/tutor
 
 fmt:

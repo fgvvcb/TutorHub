@@ -68,7 +68,7 @@ services:
     environment:
       REDISCLI_AUTH: ${REDIS_PASSWORD}
     ports:
-      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+      - "127.0.0.1:${REDIS_PORT:-6380}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 3s
@@ -132,6 +132,14 @@ services:
       POSTGRES_SSLMODE: disable
 
       JWT_VERIFY_KEYS: ${JWT_VERIFY_KEYS:?Set JWT_VERIFY_KEYS}
+
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
+      REDIS_DB: ${REDIS_DB:-0}
+
+      TUTOR_PROFILE_CACHE_TTL: ${TUTOR_PROFILE_CACHE_TTL:-10m}
+      TUTOR_SEARCH_CACHE_TTL: ${TUTOR_SEARCH_CACHE_TTL:-60s}
 
     depends_on:
       migrate-tutor:
