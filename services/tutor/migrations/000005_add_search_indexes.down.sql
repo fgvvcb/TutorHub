@@ -1,0 +1,3 @@
+DROP INDEX idx_tutor_subjects_tutor_price;
+
+DROP INDEX idx_tutor_profiles_published_rating;

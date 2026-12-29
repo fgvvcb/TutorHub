@@ -30,4 +30,16 @@ var (
 	ErrInvalidCurrency = errors.New("invalid currency")
 
 	ErrInvalidDuration = errors.New("invalid lesson duration")
+
+	ErrInvalidSearchPrice = errors.New("invalid search price range")
+
+	ErrInvalidSearchFormat = errors.New("invalid search format")
+
+	ErrInvalidSearchRating = errors.New("invalid search rating")
+
+	ErrInvalidSearchSort = errors.New("invalid search sort")
+
+	ErrInvalidPageSize = errors.New("invalid page size")
+
+	ErrInvalidCursor = errors.New("invalid search cursor")
 )

@@ -18,6 +18,7 @@ type RouterDeps struct {
 	Health   *handler.HealthHandler
 	Tutor    *handler.TutorHandler
 	Subject  *handler.SubjectHandler
+	Search   *handler.SearchHandler
 	Verifier authmw.TokenVerifier
 }
 
@@ -35,6 +36,8 @@ func NewRouter(deps RouterDeps) http.Handler {
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Get("/subjects", deps.Subject.ListSubjects)
+
+		r.Get("/tutors", deps.Search.Search)
 
 		r.Route("/tutors", func(r chi.Router) {
 			r.Get("/{id}", deps.Tutor.GetProfile)
