@@ -55,6 +55,34 @@ services:
       postgres-tutor:
         condition: service_healthy
 
+  postgres-booking:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${BOOKING_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${BOOKING_POSTGRES_PASSWORD:?Set BOOKING_POSTGRES_PASSWORD}
+      POSTGRES_DB: ${BOOKING_POSTGRES_DB}
+    ports:
+      - "127.0.0.1:${BOOKING_POSTGRES_PORT:-5435}:5432"
+    volumes:
+      - booking-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  migrate-booking:
+    image: migrate/migrate:v4.18.3
+    volumes:
+      - ./services/booking/migrations:/migrations:ro
+    command:
+      - "-path=/migrations"
+      - "-database=postgres://${BOOKING_POSTGRES_USER}:${BOOKING_POSTGRES_PASSWORD}@postgres-booking:5432/${BOOKING_POSTGRES_DB}?sslmode=disable"
+      - "up"
+    depends_on:
+      postgres-booking:
+        condition: service_healthy
+
   redis:
     image: redis:7.4-alpine
     command:
@@ -147,6 +175,35 @@ services:
 
     stop_grace_period: 15s
 
+  booking:
+    build:
+      context: ./services/booking
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:${BOOKING_PORT:-8082}:8080"
+    environment:
+      HTTP_PORT: 8080
+
+      POSTGRES_HOST: postgres-booking
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${BOOKING_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${BOOKING_POSTGRES_PASSWORD}
+      POSTGRES_DB: ${BOOKING_POSTGRES_DB}
+      POSTGRES_SSLMODE: disable
+
+      JWT_VERIFY_KEYS: ${JWT_VERIFY_KEYS:?Set JWT_VERIFY_KEYS}
+
+      TUTOR_URL: http://tutor:8080
+
+    depends_on:
+      migrate-booking:
+        condition: service_completed_successfully
+      tutor:
+        condition: service_started
+
+    stop_grace_period: 15s
+
 volumes:
   identity-data:
   tutor-data:
+  booking-data:

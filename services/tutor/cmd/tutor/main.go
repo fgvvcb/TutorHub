@@ -99,15 +99,18 @@ func run(logger *slog.Logger) error {
 
 	searchHandler := handler.NewSearchHandler(tutorCache)
 
+	ownProfileHandler := handler.NewOwnProfileHandler(tutorUseCase)
+
 	healthHandler := handler.NewHealthHandler(db)
 
 	router := server.NewRouter(server.RouterDeps{
-		Logger:   logger,
-		Health:   healthHandler,
-		Tutor:    tutorHandler,
-		Subject:  subjectHandler,
-		Search:   searchHandler,
-		Verifier: verifier,
+		Logger:     logger,
+		Health:     healthHandler,
+		Tutor:      tutorHandler,
+		Subject:    subjectHandler,
+		Search:     searchHandler,
+		OwnProfile: ownProfileHandler,
+		Verifier:   verifier,
 	})
 
 	srv := server.New(cfg.HTTPPort, router, logger)

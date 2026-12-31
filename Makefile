@@ -1,5 +1,6 @@
-.PHONY: up down logs run-identity run-tutor fmt build \
-	db-up infra-up db-shell tutor-db-shell migrate-up redis-shell
+.PHONY: up down logs run-identity run-tutor run-booking fmt build \
+	db-up infra-up db-shell tutor-db-shell booking-db-shell \
+	migrate-up redis-shell
 
 up:
 	docker compose up -d --build
@@ -11,10 +12,10 @@ logs:
 	docker compose logs -f
 
 db-up:
-	docker compose up -d --wait postgres-identity postgres-tutor
+	docker compose up -d --wait postgres-identity postgres-tutor postgres-booking
 
 infra-up:
-	docker compose up -d --wait postgres-identity postgres-tutor redis
+	docker compose up -d --wait postgres-identity postgres-tutor postgres-booking redis
 
 db-shell:
 	docker compose exec postgres-identity sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
@@ -22,12 +23,16 @@ db-shell:
 tutor-db-shell:
 	docker compose exec postgres-tutor sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
 
+booking-db-shell:
+	docker compose exec postgres-booking sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
+
 redis-shell:
 	docker compose exec redis redis-cli
 
 migrate-up:
 	docker compose run --rm migrate-identity
 	docker compose run --rm migrate-tutor
+	docker compose run --rm migrate-booking
 
 run-identity:
 	@set -a; . ./.env; set +a; \
@@ -55,10 +60,28 @@ run-tutor:
 		TUTOR_SEARCH_CACHE_TTL="$${TUTOR_SEARCH_CACHE_TTL:-60s}" \
 		go -C services/tutor run ./cmd/tutor
 
+run-booking:
+	@set -a; . ./.env; set +a; \
+	env -i \
+		PATH="$$PATH" \
+		HOME="$$HOME" \
+		HTTP_PORT="$${BOOKING_PORT:-8082}" \
+		POSTGRES_HOST="$$BOOKING_POSTGRES_HOST" \
+		POSTGRES_PORT="$$BOOKING_POSTGRES_PORT" \
+		POSTGRES_USER="$$BOOKING_POSTGRES_USER" \
+		POSTGRES_PASSWORD="$$BOOKING_POSTGRES_PASSWORD" \
+		POSTGRES_DB="$$BOOKING_POSTGRES_DB" \
+		POSTGRES_SSLMODE="disable" \
+		JWT_VERIFY_KEYS="$$JWT_VERIFY_KEYS" \
+		TUTOR_URL="$${TUTOR_URL:-http://localhost:8081}" \
+		go -C services/booking run ./cmd/booking
+
 fmt:
 	go -C services/identity fmt ./...
 	go -C services/tutor fmt ./...
+	go -C services/booking fmt ./...
 
 build:
 	go -C services/identity build ./...
 	go -C services/tutor build ./...
+	go -C services/booking build ./...

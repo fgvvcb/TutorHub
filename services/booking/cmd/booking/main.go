@@ -1,0 +1,90 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"tutorhub/booking/internal/auth"
+	"tutorhub/booking/internal/availability"
+	"tutorhub/booking/internal/client"
+	"tutorhub/booking/internal/config"
+	"tutorhub/booking/internal/database"
+	"tutorhub/booking/internal/handler"
+	"tutorhub/booking/internal/repository"
+	"tutorhub/booking/internal/server"
+)
+
+func main() {
+	logger := slog.New(
+		slog.NewJSONHandler(os.Stdout, nil),
+	)
+
+	logger = logger.With("service", "booking")
+
+	slog.SetDefault(logger)
+
+	if err := run(logger); err != nil {
+		logger.Error("application stopped",
+			"error", err,
+		)
+
+		os.Exit(1)
+	}
+}
+
+func run(logger *slog.Logger) error {
+	ctx, stop := signal.NotifyContext(
+		context.Background(),
+		syscall.SIGINT,
+		syscall.SIGTERM,
+	)
+	defer stop()
+
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("load config: %w", err)
+	}
+
+	db, err := database.NewPostgres(ctx, cfg.Postgres)
+	if err != nil {
+		return fmt.Errorf("connect to PostgreSQL: %w", err)
+	}
+	defer db.Close()
+
+	logger.Info("connected to PostgreSQL")
+
+	verifier, err := auth.NewVerifier(cfg.JWT)
+	if err != nil {
+		return fmt.Errorf("create JWT verifier: %w", err)
+	}
+
+	tutorClient := client.NewTutorClient(cfg.TutorURL)
+
+	availabilityRepo := repository.NewAvailabilityRepository(db)
+
+	availabilityUseCase := availability.NewUseCase(
+		availabilityRepo,
+	)
+
+	availabilityHandler := handler.NewAvailabilityHandler(
+		availabilityUseCase,
+		tutorClient,
+	)
+
+	healthHandler := handler.NewHealthHandler(db)
+
+	router := server.NewRouter(server.RouterDeps{
+		Logger:       logger,
+		Health:       healthHandler,
+		Availability: availabilityHandler,
+		Verifier:     verifier,
+	})
+
+	srv := server.New(cfg.HTTPPort, router, logger)
+
+	return srv.Run(ctx)
+}

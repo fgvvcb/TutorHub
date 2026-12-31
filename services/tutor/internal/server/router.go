@@ -14,12 +14,13 @@ import (
 )
 
 type RouterDeps struct {
-	Logger   *slog.Logger
-	Health   *handler.HealthHandler
-	Tutor    *handler.TutorHandler
-	Subject  *handler.SubjectHandler
-	Search   *handler.SearchHandler
-	Verifier authmw.TokenVerifier
+	Logger     *slog.Logger
+	Health     *handler.HealthHandler
+	Tutor      *handler.TutorHandler
+	Subject    *handler.SubjectHandler
+	Search     *handler.SearchHandler
+	OwnProfile *handler.OwnProfileHandler
+	Verifier   authmw.TokenVerifier
 }
 
 func NewRouter(deps RouterDeps) http.Handler {
@@ -46,6 +47,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 				r.Use(authenticate)
 				r.Use(authmw.RequireRole(auth.RoleTutor))
 
+				r.Get("/me/profile", deps.OwnProfile.GetOwnProfile)
 				r.Post("/me/profile", deps.Tutor.CreateProfile)
 				r.Patch("/me/profile", deps.Tutor.UpdateProfile)
 

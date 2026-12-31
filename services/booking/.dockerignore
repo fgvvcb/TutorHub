@@ -1,0 +1,17 @@
+.git
+.gitignore
+
+.env
+.env.*
+
+bin/
+tmp/
+
+*.log
+*.test
+*.out
+
+coverage/
+
+.idea/
+.vscode/
