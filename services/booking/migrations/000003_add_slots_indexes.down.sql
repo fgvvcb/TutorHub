@@ -1,0 +1,1 @@
+DROP INDEX idx_availability_exceptions_tutor_end;

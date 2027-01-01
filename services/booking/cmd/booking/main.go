@@ -70,10 +70,17 @@ func run(logger *slog.Logger) error {
 		availabilityRepo,
 	)
 
+	slotsUseCase := availability.NewSlotsUseCase(
+		availabilityRepo,
+		tutorClient,
+	)
+
 	availabilityHandler := handler.NewAvailabilityHandler(
 		availabilityUseCase,
 		tutorClient,
 	)
+
+	slotsHandler := handler.NewSlotsHandler(slotsUseCase)
 
 	healthHandler := handler.NewHealthHandler(db)
 
@@ -81,6 +88,7 @@ func run(logger *slog.Logger) error {
 		Logger:       logger,
 		Health:       healthHandler,
 		Availability: availabilityHandler,
+		Slots:        slotsHandler,
 		Verifier:     verifier,
 	})
 

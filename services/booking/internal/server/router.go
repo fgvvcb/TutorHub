@@ -17,6 +17,7 @@ type RouterDeps struct {
 	Logger       *slog.Logger
 	Health       *handler.HealthHandler
 	Availability *handler.AvailabilityHandler
+	Slots        *handler.SlotsHandler
 	Verifier     authmw.TokenVerifier
 }
 
@@ -34,6 +35,11 @@ func NewRouter(deps RouterDeps) http.Handler {
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Route("/availability", func(r chi.Router) {
+			r.Get(
+				"/tutors/{tutor_id}/slots",
+				deps.Slots.GetSlots,
+			)
+
 			r.Group(func(r chi.Router) {
 				r.Use(authenticate)
 				r.Use(authmw.RequireRole(auth.RoleTutor))
