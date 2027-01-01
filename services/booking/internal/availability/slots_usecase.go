@@ -24,19 +24,22 @@ type TutorReader interface {
 }
 
 type SlotsUseCase struct {
-	repo   ScheduleRepository
-	tutors TutorReader
-	now    func() time.Time
+	repo    ScheduleRepository
+	tutors  TutorReader
+	minLead time.Duration
+	now     func() time.Time
 }
 
 func NewSlotsUseCase(
 	repo ScheduleRepository,
 	tutors TutorReader,
+	minLead time.Duration,
 ) *SlotsUseCase {
 	return &SlotsUseCase{
-		repo:   repo,
-		tutors: tutors,
-		now:    time.Now,
+		repo:    repo,
+		tutors:  tutors,
+		minLead: minLead,
+		now:     time.Now,
 	}
 }
 
@@ -61,17 +64,17 @@ func (uc *SlotsUseCase) GetSlots(
 		Items:           make([]Slot, 0),
 	}
 
-	now := uc.now().UTC()
+	earliest := uc.now().UTC().Add(uc.minLead)
 
-	if !input.To.After(now) {
+	if !input.To.After(earliest) {
 		return result, nil
 	}
 
 	from := input.From.UTC()
 	to := input.To.UTC()
 
-	if from.Before(now) {
-		from = now
+	if from.Before(earliest) {
+		from = earliest
 	}
 
 	schedule, err := uc.repo.LoadSchedule(
@@ -98,7 +101,7 @@ func (uc *SlotsUseCase) GetSlots(
 	result.Items = generateSlots(
 		intervals,
 		duration,
-		uc.now().UTC(),
+		uc.now().UTC().Add(uc.minLead),
 	)
 
 	return result, nil

@@ -18,6 +18,7 @@ type RouterDeps struct {
 	Health       *handler.HealthHandler
 	Availability *handler.AvailabilityHandler
 	Slots        *handler.SlotsHandler
+	Booking      *handler.BookingHandler
 	Verifier     authmw.TokenVerifier
 }
 
@@ -59,6 +60,13 @@ func NewRouter(deps RouterDeps) http.Handler {
 					deps.Availability.DeleteException,
 				)
 			})
+		})
+
+		r.Group(func(r chi.Router) {
+			r.Use(authenticate)
+			r.Use(authmw.RequireRole(auth.RoleStudent))
+
+			r.Post("/bookings", deps.Booking.Create)
 		})
 	})
 

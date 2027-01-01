@@ -10,6 +10,7 @@ import (
 
 	"tutorhub/booking/internal/auth"
 	"tutorhub/booking/internal/availability"
+	"tutorhub/booking/internal/booking"
 	"tutorhub/booking/internal/client"
 	"tutorhub/booking/internal/config"
 	"tutorhub/booking/internal/database"
@@ -66,6 +67,8 @@ func run(logger *slog.Logger) error {
 
 	availabilityRepo := repository.NewAvailabilityRepository(db)
 
+	bookingRepo := repository.NewBookingRepository(db)
+
 	availabilityUseCase := availability.NewUseCase(
 		availabilityRepo,
 	)
@@ -73,6 +76,18 @@ func run(logger *slog.Logger) error {
 	slotsUseCase := availability.NewSlotsUseCase(
 		availabilityRepo,
 		tutorClient,
+		cfg.Booking.MinLead,
+	)
+
+	bookingUseCase := booking.NewUseCase(
+		bookingRepo,
+		tutorClient,
+		bookingRepo,
+		booking.Policy{
+			PendingTTL: cfg.Booking.PendingTTL,
+			MinLead:    cfg.Booking.MinLead,
+			RateLimit:  cfg.Booking.RateLimit,
+		},
 	)
 
 	availabilityHandler := handler.NewAvailabilityHandler(
@@ -82,6 +97,8 @@ func run(logger *slog.Logger) error {
 
 	slotsHandler := handler.NewSlotsHandler(slotsUseCase)
 
+	bookingHandler := handler.NewBookingHandler(bookingUseCase)
+
 	healthHandler := handler.NewHealthHandler(db)
 
 	router := server.NewRouter(server.RouterDeps{
@@ -89,6 +106,7 @@ func run(logger *slog.Logger) error {
 		Health:       healthHandler,
 		Availability: availabilityHandler,
 		Slots:        slotsHandler,
+		Booking:      bookingHandler,
 		Verifier:     verifier,
 	})
 

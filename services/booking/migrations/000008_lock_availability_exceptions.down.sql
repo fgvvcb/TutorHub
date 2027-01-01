@@ -1,0 +1,4 @@
+DROP TRIGGER availability_exceptions_owner_lock
+ON availability_exceptions;
+
+DROP FUNCTION lock_availability_exception_owner();

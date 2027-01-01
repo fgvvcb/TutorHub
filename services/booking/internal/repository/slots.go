@@ -39,7 +39,17 @@ func (r *AvailabilityRepository) LoadSchedule(
 		_ = tx.Rollback(rollbackCtx)
 	}()
 
-	rules, err := loadRules(
+	rules, err := loadRules(ctx, tx, tutorID, from, to)
+	if err != nil {
+		return availability.Schedule{}, err
+	}
+
+	exceptions, err := loadExceptions(ctx, tx, tutorID, from, to)
+	if err != nil {
+		return availability.Schedule{}, err
+	}
+
+	occupied, err := loadOccupiedIntervals(
 		ctx,
 		tx,
 		tutorID,
@@ -50,16 +60,7 @@ func (r *AvailabilityRepository) LoadSchedule(
 		return availability.Schedule{}, err
 	}
 
-	exceptions, err := loadExceptions(
-		ctx,
-		tx,
-		tutorID,
-		from,
-		to,
-	)
-	if err != nil {
-		return availability.Schedule{}, err
-	}
+	exceptions = append(exceptions, occupied...)
 
 	if err := tx.Commit(ctx); err != nil {
 		return availability.Schedule{},
@@ -161,13 +162,7 @@ func loadExceptions(
 		ORDER BY starts_at, ends_at
 	`
 
-	rows, err := tx.Query(
-		ctx,
-		query,
-		tutorID,
-		from,
-		to,
-	)
+	rows, err := tx.Query(ctx, query, tutorID, from, to)
 	if err != nil {
 		return nil, fmt.Errorf("load availability exceptions: %w", err)
 	}
@@ -196,4 +191,54 @@ func loadExceptions(
 	}
 
 	return exceptions, nil
+}
+
+func loadOccupiedIntervals(
+	ctx context.Context,
+	tx pgx.Tx,
+	tutorID uuid.UUID,
+	from time.Time,
+	to time.Time,
+) ([]availability.Exception, error) {
+	const query = `
+		SELECT
+			starts_at,
+			ends_at
+		FROM bookings
+		WHERE tutor_id = $1
+		  AND status IN ('PENDING', 'CONFIRMED')
+		  AND tstzrange(starts_at, ends_at, '[)')
+		      && tstzrange($2, $3, '[)')
+		ORDER BY starts_at
+	`
+
+	rows, err := tx.Query(ctx, query, tutorID, from, to)
+	if err != nil {
+		return nil, fmt.Errorf("load occupied intervals: %w", err)
+	}
+	defer rows.Close()
+
+	occupied := make([]availability.Exception, 0)
+
+	for rows.Next() {
+		interval := availability.Exception{
+			TutorID: tutorID,
+			Kind:    availability.KindUnavailable,
+		}
+
+		if err := rows.Scan(
+			&interval.StartsAt,
+			&interval.EndsAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan occupied interval: %w", err)
+		}
+
+		occupied = append(occupied, interval)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate occupied intervals: %w", err)
+	}
+
+	return occupied, nil
 }

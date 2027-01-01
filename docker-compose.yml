@@ -195,6 +195,10 @@ services:
 
       TUTOR_URL: http://tutor:8080
 
+      BOOKING_PENDING_TTL: ${BOOKING_PENDING_TTL:-24h}
+      BOOKING_MIN_LEAD: ${BOOKING_MIN_LEAD:-2h}
+      BOOKING_RATE_LIMIT: ${BOOKING_RATE_LIMIT:-60}
+
     depends_on:
       migrate-booking:
         condition: service_completed_successfully

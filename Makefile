@@ -74,6 +74,9 @@ run-booking:
 		POSTGRES_SSLMODE="disable" \
 		JWT_VERIFY_KEYS="$$JWT_VERIFY_KEYS" \
 		TUTOR_URL="$${TUTOR_URL:-http://localhost:8081}" \
+		BOOKING_PENDING_TTL="$${BOOKING_PENDING_TTL:-24h}" \
+		BOOKING_MIN_LEAD="$${BOOKING_MIN_LEAD:-2h}" \
+		BOOKING_RATE_LIMIT="$${BOOKING_RATE_LIMIT:-60}" \
 		go -C services/booking run ./cmd/booking
 
 fmt:

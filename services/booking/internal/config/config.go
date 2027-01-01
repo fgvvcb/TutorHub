@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/caarlos0/env/v11"
 )
@@ -13,6 +14,7 @@ type Config struct {
 
 	Postgres PostgresConfig
 	JWT      JWTConfig
+	Booking  BookingConfig
 
 	TutorURL string `env:"TUTOR_URL,required"`
 }
@@ -28,6 +30,12 @@ type PostgresConfig struct {
 
 type JWTConfig struct {
 	VerifyKeys string `env:"JWT_VERIFY_KEYS,required"`
+}
+
+type BookingConfig struct {
+	PendingTTL time.Duration `env:"BOOKING_PENDING_TTL" envDefault:"24h"`
+	MinLead    time.Duration `env:"BOOKING_MIN_LEAD" envDefault:"2h"`
+	RateLimit  int           `env:"BOOKING_RATE_LIMIT" envDefault:"60"`
 }
 
 func Load() (*Config, error) {
@@ -69,6 +77,18 @@ func (c *Config) validate() error {
 		u.Host == "" ||
 		(u.Scheme != "http" && u.Scheme != "https") {
 		return fmt.Errorf("invalid Tutor URL")
+	}
+
+	if c.Booking.PendingTTL <= 0 {
+		return fmt.Errorf("invalid booking pending TTL")
+	}
+
+	if c.Booking.MinLead < 0 {
+		return fmt.Errorf("invalid booking minimum lead time")
+	}
+
+	if c.Booking.RateLimit < 1 {
+		return fmt.Errorf("invalid booking rate limit")
 	}
 
 	return nil
