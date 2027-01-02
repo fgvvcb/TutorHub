@@ -13,16 +13,17 @@ import (
 	"tutorhub/tutor/internal/tutor"
 )
 
+type PublicProfileReader interface {
+	GetProfile(ctx context.Context, id uuid.UUID) (*tutor.Profile, error)
+}
+
 type TutorUseCase interface {
+	GetOwnProfile(ctx context.Context, userID uuid.UUID) (*tutor.Profile, error)
+
 	CreateProfile(
 		ctx context.Context,
 		userID uuid.UUID,
 		input tutor.CreateProfileInput,
-	) (*tutor.Profile, error)
-
-	GetProfile(
-		ctx context.Context,
-		id uuid.UUID,
 	) (*tutor.Profile, error)
 
 	UpdateProfile(
@@ -40,11 +41,13 @@ type TutorUseCase interface {
 
 type TutorHandler struct {
 	useCase TutorUseCase
+	public  PublicProfileReader
 }
 
-func NewTutorHandler(useCase TutorUseCase) *TutorHandler {
+func NewTutorHandler(useCase TutorUseCase, public PublicProfileReader) *TutorHandler {
 	return &TutorHandler{
 		useCase: useCase,
+		public:  public,
 	}
 }
 
@@ -141,7 +144,7 @@ func (h *TutorHandler) GetProfile(
 		return
 	}
 
-	profile, err := h.useCase.GetProfile(r.Context(), id)
+	profile, err := h.public.GetProfile(r.Context(), id)
 	if err != nil {
 		handleTutorError(w, r, err)
 		return
@@ -285,4 +288,28 @@ func handleTutorError(
 		writeError(w, r, 500, "INTERNAL_ERROR",
 			"internal server error")
 	}
+}
+
+func (h *TutorHandler) GetOwnProfile(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	principal, ok := middleware.CurrentUser(r.Context())
+	if !ok {
+		writeError(w, r, 401, "UNAUTHORIZED", "unauthorized")
+		return
+	}
+
+	profile, err := h.useCase.GetOwnProfile(
+		r.Context(),
+		principal.UserID,
+	)
+	if err != nil {
+		handleTutorError(w, r, err)
+		return
+	}
+
+	w.Header().Set("Cache-Control", "no-store")
+
+	writeJSON(w, http.StatusOK, profileResponse(profile))
 }

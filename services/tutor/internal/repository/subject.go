@@ -172,6 +172,11 @@ func (r *SubjectRepository) Replace(
 		}
 	}
 
+	if _, err := tx.Exec(ctx, `
+		UPDATE tutor_profiles SET version = version + 1 WHERE id = $1`, tutorID); err != nil {
+		return fmt.Errorf("update profile version: %w", err)
+	}
+
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit subjects transaction: %w", err)
 	}

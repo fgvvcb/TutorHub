@@ -234,3 +234,10 @@ func validText(value string, maxLength int) bool {
 		!strings.ContainsRune(value, 0) &&
 		utf8.RuneCountInString(value) <= maxLength
 }
+
+func (uc *UseCase) GetOwnProfile(
+	ctx context.Context,
+	userID uuid.UUID,
+) (*Profile, error) {
+	return uc.repo.FindByUserID(ctx, userID)
+}

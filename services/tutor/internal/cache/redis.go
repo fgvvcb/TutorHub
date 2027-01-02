@@ -67,17 +67,3 @@ func (c *RedisCache) Set(
 
 	return nil
 }
-
-func (c *RedisCache) Delete(
-	ctx context.Context,
-	key string,
-) error {
-	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
-	defer cancel()
-
-	if err := c.client.Del(ctx, key).Err(); err != nil {
-		return fmt.Errorf("delete cache value: %w", err)
-	}
-
-	return nil
-}

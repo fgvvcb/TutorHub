@@ -3,7 +3,6 @@ package cache
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -16,64 +15,22 @@ import (
 )
 
 type Store interface {
-	Get(
-		ctx context.Context,
-		key string,
-		dst any,
-	) (bool, error)
-
-	Set(
-		ctx context.Context,
-		key string,
-		value any,
-		ttl time.Duration,
-	) error
-
-	Delete(
-		ctx context.Context,
-		key string,
-	) error
+	Get(context.Context, string, any) (bool, error)
+	Set(context.Context, string, any, time.Duration) error
 }
 
 type VersionReader interface {
-	CurrentVersion(ctx context.Context) (int64, error)
+	CurrentVersion(context.Context) (int64, error)
+	ProfileVersion(context.Context, uuid.UUID) (int64, int64, error)
 }
 
-type ProfileUseCase interface {
-	CreateProfile(
-		ctx context.Context,
-		userID uuid.UUID,
-		input tutor.CreateProfileInput,
-	) (*tutor.Profile, error)
-
-	GetProfile(
-		ctx context.Context,
-		id uuid.UUID,
-	) (*tutor.Profile, error)
-
-	UpdateProfile(
-		ctx context.Context,
-		userID uuid.UUID,
-		input tutor.UpdateProfileInput,
-	) (*tutor.Profile, error)
-
-	UpdateStatus(
-		ctx context.Context,
-		id uuid.UUID,
-		status tutor.Status,
-	) error
-}
-
-type SearchUseCase interface {
-	Search(
-		ctx context.Context,
-		input tutor.SearchInput,
-	) (*tutor.SearchResult, error)
+type ProfileReader interface {
+	GetProfile(context.Context, uuid.UUID) (*tutor.Profile, error)
 }
 
 type TutorCache struct {
-	profiles ProfileUseCase
-	search   SearchUseCase
+	profiles ProfileReader
+	search   tutor.SearchRepository
 	store    Store
 	versions VersionReader
 	logger   *slog.Logger
@@ -81,8 +38,8 @@ type TutorCache struct {
 }
 
 func NewTutorCache(
-	profiles ProfileUseCase,
-	search SearchUseCase,
+	profiles ProfileReader,
+	search tutor.SearchRepository,
 	store Store,
 	versions VersionReader,
 	logger *slog.Logger,
@@ -98,209 +55,62 @@ func NewTutorCache(
 	}
 }
 
-func (c *TutorCache) GetProfile(
-	ctx context.Context,
-	id uuid.UUID,
-) (*tutor.Profile, error) {
-	version, err := c.versions.CurrentVersion(ctx)
+func (c *TutorCache) GetProfile(ctx context.Context, id uuid.UUID) (*tutor.Profile, error) {
+	version, catalog, err := c.versions.ProfileVersion(ctx, id)
 	if err != nil {
-		c.logger.WarnContext(ctx,
-			"cannot read profile cache version",
-			"error", err,
-		)
-
 		return c.profiles.GetProfile(ctx, id)
 	}
 
-	key := profileCacheKey(id, version)
-
-	var cached *tutor.Profile
-
-	found, err := c.store.Get(ctx, key, &cached)
+	key := fmt.Sprintf("tutorhub:tutor:profile:%s:%d:%d", id, version, catalog)
+	var profile tutor.Profile
+	found, err := c.store.Get(ctx, key, &profile)
 	if err != nil {
-		c.logger.WarnContext(ctx,
-			"profile cache read failed",
-			"error", err,
-		)
-
+		c.logger.WarnContext(ctx, "profile cache read failed", "error", err)
 		return c.profiles.GetProfile(ctx, id)
 	}
-
-	if found &&
-		cached != nil &&
-		cached.ID == id &&
-		cached.Status == tutor.StatusPublished {
-		return cached, nil
+	if found && profile.ID == id && profile.Version == version && profile.Status == tutor.StatusPublished {
+		return &profile, nil
 	}
 
-	profile, err := c.profiles.GetProfile(ctx, id)
+	result, err := c.profiles.GetProfile(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-
-	if err := c.store.Set(
-		ctx,
-		key,
-		profile,
-		c.cfg.ProfileTTL,
-	); err != nil {
-		c.logger.WarnContext(ctx,
-			"profile cache write failed",
-			"error", err,
-		)
+	if result.Version == version && result.Status == tutor.StatusPublished {
+		c.save(ctx, key, result, c.cfg.ProfileTTL)
 	}
-
-	return profile, nil
-}
-
-func (c *TutorCache) CreateProfile(
-	ctx context.Context,
-	userID uuid.UUID,
-	input tutor.CreateProfileInput,
-) (*tutor.Profile, error) {
-	return c.profiles.CreateProfile(ctx, userID, input)
-}
-
-func (c *TutorCache) UpdateProfile(
-	ctx context.Context,
-	userID uuid.UUID,
-	input tutor.UpdateProfileInput,
-) (*tutor.Profile, error) {
-	version, versionErr := c.versions.CurrentVersion(ctx)
-
-	profile, err := c.profiles.UpdateProfile(ctx, userID, input)
-	if err != nil {
-		return nil, err
-	}
-
-	if versionErr == nil {
-		c.deleteProfile(ctx, profile.ID, version)
-	}
-
-	return profile, nil
-}
-
-func (c *TutorCache) UpdateStatus(
-	ctx context.Context,
-	id uuid.UUID,
-	status tutor.Status,
-) error {
-	version, versionErr := c.versions.CurrentVersion(ctx)
-
-	if err := c.profiles.UpdateStatus(ctx, id, status); err != nil {
-		return err
-	}
-
-	if versionErr == nil {
-		c.deleteProfile(ctx, id, version)
-	}
-
-	return nil
-}
-
-func (c *TutorCache) Search(
-	ctx context.Context,
-	input tutor.SearchInput,
-) (*tutor.SearchResult, error) {
-	version, err := c.versions.CurrentVersion(ctx)
-	if err != nil {
-		c.logger.WarnContext(ctx,
-			"cannot read search cache version",
-			"error", err,
-		)
-
-		return c.search.Search(ctx, input)
-	}
-
-	key, err := searchCacheKey(input, version)
-	if err != nil {
-		return c.search.Search(ctx, input)
-	}
-
-	var cached *tutor.SearchResult
-
-	found, err := c.store.Get(ctx, key, &cached)
-	if err != nil {
-		c.logger.WarnContext(ctx,
-			"search cache read failed",
-			"error", err,
-		)
-
-		return c.search.Search(ctx, input)
-	}
-
-	if found && cached != nil {
-		return cached, nil
-	}
-
-	result, err := c.search.Search(ctx, input)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := c.store.Set(
-		ctx,
-		key,
-		result,
-		c.cfg.SearchTTL,
-	); err != nil {
-		c.logger.WarnContext(ctx,
-			"search cache write failed",
-			"error", err,
-		)
-	}
-
 	return result, nil
 }
 
-func (c *TutorCache) deleteProfile(
-	ctx context.Context,
-	id uuid.UUID,
-	version int64,
-) {
-	key := profileCacheKey(id, version)
-
-	if err := c.store.Delete(ctx, key); err != nil {
-		c.logger.WarnContext(ctx,
-			"profile cache invalidation failed",
-			"error", err,
-		)
-	}
-}
-
-func profileCacheKey(
-	id uuid.UUID,
-	version int64,
-) string {
-	return fmt.Sprintf(
-		"tutorhub:tutor:profile:%s:%d",
-		id.String(),
-		version,
-	)
-}
-
-func searchCacheKey(
-	input tutor.SearchInput,
-	version int64,
-) (string, error) {
-	if input.Sort == "" {
-		input.Sort = tutor.SortRatingDesc
-	}
-
-	if input.PageSize == 0 {
-		input.PageSize = tutor.DefaultPageSize
-	}
-
-	data, err := json.Marshal(input)
+func (c *TutorCache) Search(ctx context.Context, filter tutor.SearchFilter) ([]tutor.SearchItem, error) {
+	version, err := c.versions.CurrentVersion(ctx)
 	if err != nil {
-		return "", fmt.Errorf("marshal search input: %w", err)
+		return c.search.Search(ctx, filter)
 	}
+	data, err := json.Marshal(filter)
+	if err != nil {
+		return nil, err
+	}
+	key := fmt.Sprintf("tutorhub:tutor:search:rows:%d:%x", version, sha256.Sum256(data))
+	var items []tutor.SearchItem
+	found, err := c.store.Get(ctx, key, &items)
+	if err != nil {
+		c.logger.WarnContext(ctx, "search cache read failed", "error", err)
+		return c.search.Search(ctx, filter)
+	}
+	if found && items != nil {
+		return items, nil
+	}
+	items, err = c.search.Search(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	c.save(ctx, key, items, c.cfg.SearchTTL)
+	return items, nil
+}
 
-	hash := sha256.Sum256(data)
-
-	return fmt.Sprintf(
-		"tutorhub:tutor:search:%d:%s",
-		version,
-		hex.EncodeToString(hash[:]),
-	), nil
+func (c *TutorCache) save(ctx context.Context, key string, value any, ttl time.Duration) {
+	if err := c.store.Set(ctx, key, value, ttl); err != nil {
+		c.logger.WarnContext(ctx, "cache write failed", "error", err)
+	}
 }

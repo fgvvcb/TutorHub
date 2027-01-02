@@ -80,26 +80,23 @@ func run(logger *slog.Logger) error {
 		subjectRepo,
 	)
 
-	searchUseCase := tutor.NewSearchUseCase(searchRepo)
-
 	redisCache := cache.NewRedisCache(redisClient)
 
 	tutorCache := cache.NewTutorCache(
 		tutorUseCase,
-		searchUseCase,
+		searchRepo,
 		redisCache,
 		cacheVersionRepo,
 		logger,
 		cfg.Cache,
 	)
 
-	tutorHandler := handler.NewTutorHandler(tutorCache)
+	tutorHandler := handler.NewTutorHandler(tutorUseCase, tutorCache)
 
 	subjectHandler := handler.NewSubjectHandler(tutorUseCase)
 
-	searchHandler := handler.NewSearchHandler(tutorCache)
-
-	ownProfileHandler := handler.NewOwnProfileHandler(tutorUseCase)
+	searchUseCase := tutor.NewSearchUseCase(tutorCache)
+	searchHandler := handler.NewSearchHandler(searchUseCase)
 
 	healthHandler := handler.NewHealthHandler(db)
 
@@ -109,7 +106,6 @@ func run(logger *slog.Logger) error {
 		Tutor:      tutorHandler,
 		Subject:    subjectHandler,
 		Search:     searchHandler,
-		OwnProfile: ownProfileHandler,
 		Verifier:   verifier,
 	})
 

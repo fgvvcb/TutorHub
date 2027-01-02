@@ -163,13 +163,8 @@ func (r *BookingRepository) Create(
 		return nil, fmt.Errorf("marshal booking snapshot: %w", err)
 	}
 
-	if err := insertBookingEvent(
-		ctx,
-		tx,
-		b,
-		body,
-		command.CorrelationID,
-	); err != nil {
+	event := booking.NewEventPayload(snapshot, b.TutorName, nil, &b.StudentID, now)
+	if err := insertBookingEvent(ctx, tx, "booking.created", event, command.CorrelationID); err != nil {
 		return nil, err
 	}
 
@@ -274,47 +269,6 @@ func insertBookingHistory(
 
 	if err != nil {
 		return fmt.Errorf("insert booking history: %w", err)
-	}
-
-	return nil
-}
-
-func insertBookingEvent(
-	ctx context.Context,
-	tx pgx.Tx,
-	b booking.Booking,
-	body []byte,
-	correlationID string,
-) error {
-	const query = `
-		INSERT INTO outbox_events (
-			aggregate_type,
-			aggregate_id,
-			event_type,
-			event_version,
-			payload,
-			correlation_id
-		)
-		VALUES (
-			'booking',
-			$1,
-			'booking.created',
-			1,
-			$2::jsonb,
-			$3
-		)
-	`
-
-	_, err := tx.Exec(
-		ctx,
-		query,
-		b.ID,
-		body,
-		correlationID,
-	)
-
-	if err != nil {
-		return fmt.Errorf("insert booking outbox event: %w", err)
 	}
 
 	return nil

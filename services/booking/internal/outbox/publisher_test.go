@@ -48,7 +48,7 @@ func TestRetryKeepsOriginalEvent(t *testing.T) {
 		Version:     1,
 		Attempt:     1,
 		OccurredAt:  time.Now().UTC(),
-		Payload:     json.RawMessage(`{"id":"` + id.String() + `","status":"PENDING","price":{"amount_minor":1200,"currency":"RUB"}}`),
+		Payload:     json.RawMessage(`{"booking_id":"` + id.String() + `","status":"PENDING","price_minor":1200,"currency":"RUB"}`),
 	}
 	store := &fakeStore{event: event}
 	sender := &fakeSender{err: errors.New("offline")}

@@ -12,10 +12,10 @@ logs:
 	docker compose logs -f
 
 db-up:
-	docker compose up -d --wait postgres-identity postgres-tutor postgres-booking
+	docker compose up -d --wait postgres-identity postgres-tutor postgres-booking postgres-notification
 
 infra-up:
-	docker compose up -d --wait postgres-identity postgres-tutor postgres-booking redis
+	docker compose up -d --wait postgres-identity postgres-tutor postgres-booking postgres-notification redis mailpit
 	$(MAKE) kafka-up
 
 db-shell:
@@ -34,6 +34,7 @@ migrate-up:
 	docker compose run --rm migrate-identity
 	docker compose run --rm migrate-tutor
 	docker compose run --rm migrate-booking
+	docker compose run --rm migrate-notification
 
 run-identity:
 	@set -a; . ./.env; set +a; \
@@ -85,11 +86,13 @@ fmt:
 	go -C services/identity fmt ./...
 	go -C services/tutor fmt ./...
 	go -C services/booking fmt ./...
+	go -C services/notification fmt ./...
 
 build:
 	go -C services/identity build ./...
 	go -C services/tutor build ./...
 	go -C services/booking build ./...
+	go -C services/notification build ./...
 
 .PHONY: kafka-up kafka-topics kafka-events
 
@@ -102,3 +105,23 @@ kafka-topics:
 
 kafka-events:
 	docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:29092 --topic tutorhub.booking.events.v1 --from-beginning --property print.key=true
+
+.PHONY: notification-up notification-db-shell run-notification
+
+notification-up:
+	docker compose up -d --build notification mailpit
+
+notification-db-shell:
+	docker compose exec postgres-notification sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
+
+run-notification:
+	@set -a; . ./.env; set +a; \
+	env -i PATH="$$PATH" HOME="$$HOME" \
+	HTTP_PORT="$${NOTIFICATION_PORT:-8083}" \
+	POSTGRES_HOST="$${NOTIFICATION_POSTGRES_HOST:-127.0.0.1}" \
+	POSTGRES_PORT="$${NOTIFICATION_POSTGRES_PORT:-5436}" \
+	POSTGRES_USER="$${NOTIFICATION_POSTGRES_USER:-notification}" \
+	POSTGRES_PASSWORD="$${NOTIFICATION_POSTGRES_PASSWORD:?Set NOTIFICATION_POSTGRES_PASSWORD}" \
+	POSTGRES_DB="$${NOTIFICATION_POSTGRES_DB:-notification_db}" \
+	POSTGRES_SSLMODE="disable" \
+	go -C services/notification run ./cmd/notification

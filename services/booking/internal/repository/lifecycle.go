@@ -2,7 +2,6 @@ package repository
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -143,33 +142,59 @@ func persistTransition(
 		return b, fmt.Errorf("record booking history: %w", err)
 	}
 
-	payload, err := json.Marshal(map[string]any{
-		"booking_id":   b.ID,
-		"student_id":   b.StudentID,
-		"tutor_id":     b.TutorID,
-		"subject_id":   b.Subject.ID,
-		"subject_name": b.Subject.Name,
-		"tutor_name":   b.TutorName,
-		"starts_at":    b.StartsAt,
-		"ends_at":      b.EndsAt,
-		"price_minor":  b.Price.AmountMinor,
-		"currency":     b.Price.Currency,
-		"from_status":  from,
-		"status":       target,
-		"actor_id":     actor,
-		"changed_at":   b.UpdatedAt,
-	})
-	if err != nil {
-		return b, fmt.Errorf("encode booking event: %w", err)
-	}
+	payload := booking.NewEventPayload(b.CreatedSnapshot, b.TutorName, &from, actor, b.UpdatedAt)
 	event := "booking." + strings.ToLower(string(target))
-	_, err = tx.Exec(ctx, `
-		INSERT INTO outbox_events
-			(aggregate_type, aggregate_id, event_type, payload, correlation_id, occurred_at)
-		VALUES ('booking', $1, $2, $3::jsonb, $4, $5)`,
-		b.ID, event, payload, correlationID, b.UpdatedAt)
-	if err != nil {
-		return b, fmt.Errorf("enqueue booking event: %w", err)
+	if err := insertBookingEvent(ctx, tx, event, payload, correlationID); err != nil {
+		return b, err
 	}
 	return b, nil
+}
+
+func (r *BookingRepository) ProcessDue(ctx context.Context, target booking.Status, limit int) (int, error) {
+	var query string
+	switch target {
+	case booking.StatusExpired:
+		query = bookingSelect + `
+			WHERE status = 'PENDING' AND pending_expires_at <= $1
+			ORDER BY pending_expires_at, id LIMIT $2 FOR UPDATE SKIP LOCKED`
+	case booking.StatusCompleted:
+		query = bookingSelect + `
+			WHERE status = 'CONFIRMED' AND ends_at <= $1
+			ORDER BY ends_at, id LIMIT $2 FOR UPDATE SKIP LOCKED`
+	default:
+		return 0, booking.ErrTransition
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
+
+	var count int
+	err := pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
+		var now time.Time
+		if err := tx.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&now); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, query, now, limit)
+		if err != nil {
+			return err
+		}
+		items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (booking.Details, error) {
+			return scanDetails(row)
+		})
+		if err != nil {
+			return err
+		}
+		for _, b := range items {
+			_, err := persistTransition(ctx, tx, b, target, now, nil, "", uuid.NewString())
+			if err != nil {
+				return err
+			}
+		}
+		count = len(items)
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return count, nil
 }

@@ -6,8 +6,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
-	"tutorhub/booking/internal/booking"
 )
 
 const Topic = "tutorhub.booking.events.v1"
@@ -22,41 +20,19 @@ type Event struct {
 	CorrelationID string          `json:"correlation_id"`
 	Payload       json.RawMessage `json:"payload"`
 	Attempt       int             `json:"-"`
-	TutorName     string          `json:"-"`
 }
 
 func (e Event) Encode() ([]byte, error) {
 	e.Producer = "booking-service"
 	e.OccurredAt = e.OccurredAt.UTC()
-	if e.Type == "booking.created" && e.Version == 1 {
-		var b booking.CreatedSnapshot
-		if err := json.Unmarshal(e.Payload, &b); err != nil {
-			return nil, err
-		}
-		if b.ID != e.AggregateID || b.Status != booking.StatusPending {
-			return nil, errors.New("inconsistent booking.created snapshot")
-		}
-		data, err := json.Marshal(map[string]any{
-			"booking_id":         b.ID,
-			"student_id":         b.StudentID,
-			"tutor_id":           b.TutorID,
-			"subject_id":         b.Subject.ID,
-			"subject_name":       b.Subject.Name,
-			"tutor_name":         e.TutorName,
-			"starts_at":          b.StartsAt,
-			"ends_at":            b.EndsAt,
-			"price_minor":        b.Price.AmountMinor,
-			"currency":           b.Price.Currency,
-			"pending_expires_at": b.PendingExpiresAt,
-			"from_status":        nil,
-			"status":             b.Status,
-			"actor_id":           b.StudentID,
-			"changed_at":         e.OccurredAt,
-		})
-		if err != nil {
-			return nil, err
-		}
-		e.Payload = data
+	var payload struct {
+		BookingID uuid.UUID `json:"booking_id"`
+	}
+	if err := json.Unmarshal(e.Payload, &payload); err != nil {
+		return nil, err
+	}
+	if payload.BookingID == uuid.Nil || payload.BookingID != e.AggregateID {
+		return nil, errors.New("inconsistent booking event")
 	}
 	return json.Marshal(e)
 }
