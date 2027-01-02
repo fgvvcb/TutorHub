@@ -19,6 +19,7 @@ type RouterDeps struct {
 	Availability *handler.AvailabilityHandler
 	Slots        *handler.SlotsHandler
 	Booking      *handler.BookingHandler
+	Lifecycle    *handler.LifecycleHandler
 	Verifier     authmw.TokenVerifier
 }
 
@@ -62,11 +63,19 @@ func NewRouter(deps RouterDeps) http.Handler {
 			})
 		})
 
-		r.Group(func(r chi.Router) {
+		r.Route("/bookings", func(r chi.Router) {
 			r.Use(authenticate)
-			r.Use(authmw.RequireRole(auth.RoleStudent))
 
-			r.Post("/bookings", deps.Booking.Create)
+			r.With(authmw.RequireRole(auth.RoleStudent)).Post("/", deps.Booking.Create)
+			r.Get("/", deps.Lifecycle.List)
+			r.Get("/{id}", deps.Lifecycle.Get)
+			r.Post("/{id}/cancel", deps.Lifecycle.Cancel)
+
+			r.Group(func(r chi.Router) {
+				r.Use(authmw.RequireRole(auth.RoleTutor))
+				r.Post("/{id}/confirm", deps.Lifecycle.Confirm)
+				r.Post("/{id}/reject", deps.Lifecycle.Reject)
+			})
 		})
 	})
 

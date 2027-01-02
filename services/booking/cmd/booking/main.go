@@ -17,6 +17,7 @@ import (
 	"tutorhub/booking/internal/handler"
 	"tutorhub/booking/internal/repository"
 	"tutorhub/booking/internal/server"
+	"tutorhub/booking/internal/worker"
 )
 
 func main() {
@@ -99,6 +100,9 @@ func run(logger *slog.Logger) error {
 
 	bookingHandler := handler.NewBookingHandler(bookingUseCase)
 
+	lifecycleUseCase := booking.NewLifecycleUseCase(bookingRepo)
+	lifecycleHandler := handler.NewLifecycleHandler(lifecycleUseCase, tutorClient)
+
 	healthHandler := handler.NewHealthHandler(db)
 
 	router := server.NewRouter(server.RouterDeps{
@@ -107,10 +111,22 @@ func run(logger *slog.Logger) error {
 		Availability: availabilityHandler,
 		Slots:        slotsHandler,
 		Booking:      bookingHandler,
+		Lifecycle:    lifecycleHandler,
 		Verifier:     verifier,
 	})
 
 	srv := server.New(cfg.HTTPPort, router, logger)
 
-	return srv.Run(ctx)
+	lifecycleWorker := worker.NewLifecycleWorker(bookingRepo, logger)
+	workerCtx, cancelWorker := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		lifecycleWorker.Run(workerCtx)
+	}()
+
+	err = srv.Run(ctx)
+	cancelWorker()
+	<-done
+	return err
 }
