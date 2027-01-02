@@ -36,7 +36,6 @@ func scanDetails(row pgx.Row) (booking.Details, error) {
 	return b, err
 }
 
-// Restrict reads and row locks to the requesting participant.
 func participantFilter(p booking.Participant) (string, uuid.UUID) {
 	if p.TutorID != uuid.Nil {
 		return " WHERE tutor_id = $1", p.TutorID

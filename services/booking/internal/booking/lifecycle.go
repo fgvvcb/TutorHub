@@ -17,7 +17,6 @@ var (
 	ErrReason          = errors.New("invalid reason")
 )
 
-// TutorID is a profile ID resolved by Tutor. UserID always comes from the JWT.
 type Participant struct {
 	UserID  uuid.UUID
 	TutorID uuid.UUID
@@ -85,14 +84,12 @@ func (u *LifecycleUseCase) Apply(ctx context.Context, c Change) (Details, error)
 			return Details{}, ErrReason
 		}
 	case StatusCancelled:
-		// Both participants can cancel before the lesson starts.
 	default:
 		return Details{}, ErrTransition
 	}
 	return u.store.ChangeStatus(ctx, c)
 }
 
-// CheckTransition runs after the row lock has been acquired, using the database clock.
 func (b Details) CheckTransition(target Status, now time.Time) error {
 	switch b.Status {
 	case StatusPending:

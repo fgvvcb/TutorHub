@@ -38,7 +38,6 @@ func (r *BookingRepository) ProcessDue(ctx context.Context, target booking.Statu
 		if err != nil {
 			return err
 		}
-		// Drain the result before executing writes on the same pgx connection.
 		items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (booking.Details, error) {
 			return scanDetails(row)
 		})

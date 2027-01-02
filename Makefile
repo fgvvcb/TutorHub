@@ -16,6 +16,7 @@ db-up:
 
 infra-up:
 	docker compose up -d --wait postgres-identity postgres-tutor postgres-booking redis
+	$(MAKE) kafka-up
 
 db-shell:
 	docker compose exec postgres-identity sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
@@ -74,6 +75,7 @@ run-booking:
 		POSTGRES_SSLMODE="disable" \
 		JWT_VERIFY_KEYS="$$JWT_VERIFY_KEYS" \
 		TUTOR_URL="$${TUTOR_URL:-http://localhost:8081}" \
+		KAFKA_BROKERS="127.0.0.1:$${KAFKA_PORT:-19092}" \
 		BOOKING_PENDING_TTL="$${BOOKING_PENDING_TTL:-24h}" \
 		BOOKING_MIN_LEAD="$${BOOKING_MIN_LEAD:-2h}" \
 		BOOKING_RATE_LIMIT="$${BOOKING_RATE_LIMIT:-60}" \
@@ -88,3 +90,15 @@ build:
 	go -C services/identity build ./...
 	go -C services/tutor build ./...
 	go -C services/booking build ./...
+
+.PHONY: kafka-up kafka-topics kafka-events
+
+kafka-up:
+	docker compose up -d --wait kafka
+	docker compose run --rm --no-deps kafka-init
+
+kafka-topics:
+	docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --list
+
+kafka-events:
+	docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:29092 --topic tutorhub.booking.events.v1 --from-beginning --property print.key=true

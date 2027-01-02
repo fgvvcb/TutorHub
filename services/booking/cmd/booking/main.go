@@ -15,6 +15,8 @@ import (
 	"tutorhub/booking/internal/config"
 	"tutorhub/booking/internal/database"
 	"tutorhub/booking/internal/handler"
+	"tutorhub/booking/internal/kafka"
+	"tutorhub/booking/internal/outbox"
 	"tutorhub/booking/internal/repository"
 	"tutorhub/booking/internal/server"
 	"tutorhub/booking/internal/worker"
@@ -117,8 +119,21 @@ func run(logger *slog.Logger) error {
 
 	srv := server.New(cfg.HTTPPort, router, logger)
 
+	producer, err := kafka.NewProducer(os.Getenv("KAFKA_BROKERS"))
+	if err != nil {
+		return fmt.Errorf("create Kafka producer: %w", err)
+	}
+	defer producer.Close()
+
+	publisher := outbox.NewPublisher(repository.NewOutboxRepository(db), producer, logger)
 	lifecycleWorker := worker.NewLifecycleWorker(bookingRepo, logger)
 	workerCtx, cancelWorker := context.WithCancel(ctx)
+	published := make(chan struct{})
+	go func() {
+		defer close(published)
+		publisher.Run(workerCtx)
+	}()
+
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -128,5 +143,6 @@ func run(logger *slog.Logger) error {
 	err = srv.Run(ctx)
 	cancelWorker()
 	<-done
+	<-published
 	return err
 }
